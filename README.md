@@ -56,6 +56,8 @@ Choose a date or use the arrows beside it to load the previous or next day’s l
 ### 📋 TD List
 Use the day planner’s arrows, date picker, or **Today** button to switch both panes to the same date. Tasks outside **Daily** belong only to the date where you added them.
 
+The **Next goal** card shows every goal due on the nearest upcoming date, including today. They share a countdown to the end of that day, even when you browse other planner dates.
+
 - **Daily** — add a task once to see its name and duration at the bottom of every day’s checklist. Checking it off affects only the selected date. Drag it onto the planner when you want to schedule it: a block is never created on other dates automatically. Deleting the Daily task removes it from every checklist but leaves existing calendar blocks in place.
 - **Custom sections** — use **+ Add Section** to create a named section, **−** beside its heading to remove it, or the pencil to rename it. Click the color swatch beside a heading to choose from 16 colors plus white, light grey, dark grey, and black. Tasks scheduled from the checklist keep their section color in the planner, even after syncing to Google. Imported Google events and local events without a section color use the app accent. Removal asks for confirmation and deletes that section’s tasks. Daily can be colored but cannot be removed or renamed.
 - **Progress tracking** — overall and per-section completion rings; section names and layout persist across the Dashboard, progress rings, and pop-out
@@ -92,7 +94,7 @@ Visualize your data over multiple time horizons:
 Powered by an LLM backend (DeepSeek by default, configurable), generates a daily summary with personalized suggestions based on your recent data. Configure model selection and API key in Settings.
 
 ### 🎯 Goals
-Set and track progress toward personal targets. Each active goal displays a visual progress bar driven by your logged data.
+Each dated goal shows the days, hours, and minutes left, updated every minute. Goals are due at the end of the selected date and show **Overdue** at local midnight.
 
 ### 🎯 Trap Shooting
 Log and analyze trap shooting rounds with detailed performance tracking:
@@ -255,6 +257,11 @@ MIT — see [LICENSE](LICENSE) for details.
 ---
 
 ## Changelog
+
+### v2.0.1 — Goal countdowns
+
+- See days, hours, and minutes remaining on each dated goal. Goals stay active through the end of the selected day and become overdue at local midnight.
+- See the next deadline in the TD List, with one shared countdown for every goal due that day.
 
 ### v2.0.0 — Daily planning, log history, and sidebar customization
 

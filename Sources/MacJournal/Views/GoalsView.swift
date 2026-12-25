@@ -157,7 +157,7 @@ struct GoalsView: View {
                 .padding(14)
             } else {
                 // ── Display mode ──
-                HStack(alignment: .top, spacing: 0) {
+                HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 6) {
                         // Goal text — bold
                         Text(goal.text)
@@ -186,7 +186,12 @@ struct GoalsView: View {
                         }
                     }
 
-                    Spacer()
+                    Spacer(minLength: 16)
+
+                    if let due = goal.dueDate {
+                        GoalCountdownView(dueDate: due)
+                            .padding(.trailing, 16)
+                    }
 
                     // Edit button
                     Button(action: { startEdit(goal: goal) }) {
@@ -257,5 +262,45 @@ struct GoalsView: View {
     private func cancelEdit() {
         editingGoalID = nil
         editingText = ""
+    }
+}
+
+struct GoalCountdownView: View {
+    @EnvironmentObject private var themeManager: ThemeManager
+    @Environment(\.calendar) private var calendar
+    let dueDate: Date
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            if let remaining = GoalCountdown(dueDate: dueDate, now: context.date, calendar: calendar) {
+                HStack(spacing: 10) {
+                    unit(remaining.days, label: "Days")
+                    unit(remaining.hours, label: "Hours")
+                    unit(remaining.minutes, label: "Minutes")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Time left: \(remaining.days) days, \(remaining.hours) hours, \(remaining.minutes) minutes")
+            } else {
+                Text("Overdue")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.orange)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func unit(_ value: Int, label: String) -> some View {
+        VStack(spacing: 2) {
+            Text("\(value)")
+                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(themeManager.colors.textPrimary)
+            Text(label)
+                .font(.system(size: 9, weight: .medium))
+                .textCase(.uppercase)
+                .tracking(0.5)
+                .foregroundColor(themeManager.colors.textSecondary)
+        }
+        .frame(minWidth: 36)
     }
 }

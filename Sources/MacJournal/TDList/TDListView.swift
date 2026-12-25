@@ -48,10 +48,7 @@ private struct ChecklistDayPane: View {
 
                 progressOverviewCard
 
-                Text("Drag a task onto the planner to schedule it, or between sections to reorganize. Daily tasks repeat on the checklist only. Check them off or schedule them separately for each date.")
-                    .font(.system(size: 12))
-                    .foregroundColor(themeManager.colors.textSecondary)
-                    .lineSpacing(4)
+                NextGoalCard(goals: store.goals)
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -369,6 +366,53 @@ private struct ChecklistDayPane: View {
         store.addChecklistItem(priority: priority, text: title, durationMinutes: newItemDurations[priority] ?? 30, on: date)
         newItemDurations[priority] = nil
         text.wrappedValue = ""
+    }
+}
+
+private struct NextGoalCard: View {
+    @EnvironmentObject private var themeManager: ThemeManager
+    @Environment(\.calendar) private var calendar
+    @State private var now = Date()
+    let goals: [Goal]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let next = NextGoalDeadline(goals: goals, now: now, calendar: calendar) {
+                VStack(alignment: .leading, spacing: 6) {
+                    let title = next.goals.count == 1 ? "Next goal" : "Next goals"
+                    Label("\(title) · Due \(next.dueDate.formatted(date: .abbreviated, time: .omitted))", systemImage: "target")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(themeManager.colors.accent)
+
+                    ForEach(next.goals) { goal in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            if next.goals.count > 1 {
+                                Text("•")
+                                    .foregroundColor(themeManager.colors.textSecondary)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(goal.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .foregroundColor(themeManager.colors.textPrimary)
+                        }
+                        .font(.system(size: 13, weight: .medium))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                GoalCountdownView(dueDate: next.dueDate)
+            } else {
+                Label("No upcoming goals", systemImage: "target")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(themeManager.colors.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(themeManager.colors.surface)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(themeManager.colors.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onLocalDayRefresh { now = Date() }
     }
 }
 
