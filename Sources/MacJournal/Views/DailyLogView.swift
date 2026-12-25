@@ -10,15 +10,10 @@ struct DailyLogView: View {
 
     @State private var logDate = Date()
     @State private var sleepHours: Double = 7.0
-    @State private var socialMins: Int = 0
-    @State private var breakfast: DietCategory = .standard
-    @State private var lunch: DietCategory = .standard
-    @State private var dinner: DietCategory = .standard
     @State private var totalItems: Int = 0
     @State private var completedItems: Int = 0
 
     @State private var readingPages: Int = 0
-    @State private var meditated: Bool = false
 
     @State private var journalText: String = ""
 
@@ -26,7 +21,13 @@ struct DailyLogView: View {
     @State private var alertMessage = ""
     @State private var showForm = false
     @State private var showRecent = false
-    @State private var editingExisting = false
+    @State private var editingID: UUID?
+    @State private var moveTarget: Entry?
+    @State private var moveDate = Date()
+    @State private var moveError: String?
+    @State private var saveFailed = false
+
+    private var editingExisting: Bool { editingID != nil }
 
     var body: some View {
         ScrollView {
@@ -35,34 +36,20 @@ struct DailyLogView: View {
 
                 // ── Entry Form ──
                 VStack(alignment: .leading, spacing: 24) {
-                    if editingExisting {
-                        HStack {
-                            Text("Editing entry for \(formattedDate(logDate))")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(Color(white: 0.5))
-                            Spacer()
-                            Button("Discard") { resetForm() }
-                                .font(.system(size: 10, weight: .medium))
-                                .textCase(.uppercase)
-                                .tracking(1)
-                                .foregroundColor(themeManager.colors.accentDim)
-                                .buttonStyle(.plain)
-                        }
-                    }
-
-                    // Row 1: Date, Social, Sleep
                     HStack(spacing: 18) {
                         FormField(label: "Date") {
-                            DatePicker("", selection: $logDate, displayedComponents: .date)
-                                .datePickerStyle(.field)
-                                .labelsHidden()
-                                .foregroundColor(themeManager.colors.textPrimary)
-                                .onChange(of: logDate) { _ in loadEntryForDate() }
-                        }
-                        FormField(label: "Social (mins)") {
-                            TextField("0", value: $socialMins, format: .number)
-                                .textFieldStyle(.plain)
-                                .foregroundColor(themeManager.colors.textPrimary)
+                            HStack(spacing: 6) {
+                                Button { shiftDate(-1) } label: { Image(systemName: "chevron.left") }
+                                    .accessibilityLabel("Previous day")
+                                    .help("Previous day")
+                                DatePicker("", selection: Binding(get: { logDate }, set: selectDate), displayedComponents: .date)
+                                    .datePickerStyle(.field)
+                                    .labelsHidden()
+                                Button { shiftDate(1) } label: { Image(systemName: "chevron.right") }
+                                    .accessibilityLabel("Next day")
+                                    .help("Next day")
+                            }
+                            .foregroundColor(themeManager.colors.textPrimary)
                         }
                         FormField(label: "Sleep (hrs)") {
                             HStack(spacing: 8) {
@@ -76,13 +63,40 @@ struct DailyLogView: View {
                         }
                     }
 
-                    // Dietary Intake
-                    SectionBox(title: "Dietary Intake") {
-                        HStack(spacing: 18) {
-                            DietPicker(label: "Breakfast", selection: $breakfast)
-                            DietPicker(label: "Lunch", selection: $lunch)
-                            DietPicker(label: "Dinner", selection: $dinner)
+                    if editingExisting {
+                        HStack {
+                            Text("Editing \(formattedDate(logDate)) · \(logDate.formatted(date: .omitted, time: .shortened))")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(themeManager.colors.textSecondary)
+                            Spacer()
+                            Button("Discard") { resetForm() }
+                                .font(.system(size: 10, weight: .medium))
+                                .textCase(.uppercase)
+                                .tracking(1)
+                                .foregroundColor(themeManager.colors.accent)
+                                .buttonStyle(.plain)
                         }
+                    }
+
+                    HStack(spacing: 12) {
+                        let isVacation = store.vacationDays.contains(VacationDay(logDate))
+                        Button {
+                            do {
+                                try store.toggleVacation(on: logDate)
+                            } catch {
+                                reportFailure(error)
+                            }
+                        } label: {
+                            Label("Vacation", systemImage: isVacation ? "checkmark.circle.fill" : "sun.max")
+                                .foregroundColor(isVacation ? themeManager.colors.accent : themeManager.colors.textPrimary)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityValue(isVacation ? "On" : "Off")
+                        Text(isVacation
+                             ? "Vacation saved for \(formattedDate(logDate)). Stats will show a gap. Click again to undo."
+                             : "Leave a gap in Stats for this date without deleting any logs.")
+                            .font(.system(size: 11))
+                            .foregroundColor(themeManager.colors.textSecondary)
                     }
 
                     SectionBox(title: "Tasks") {
@@ -106,22 +120,8 @@ struct DailyLogView: View {
                         }
                     }
 
-                    // Behavioral
-
-                    SectionBox(title: "Behavioral Variables") {
-                        HStack {
-                            Toggle(isOn: $meditated) {
-                                Text("Meditated Previous Night")
-                                    .foregroundColor(themeManager.colors.textPrimary)
-                                    .font(.system(size: 13))
-                            }
-                            .toggleStyle(.switch)
-                            .tint(themeManager.colors.accent)
-                        }
-                    }
-
                     // Reading
-                    FormField(label: "Reading Volume (Target: \\(store.config.readingTarget)p)") {
+                    FormField(label: "Reading Volume (Target: \(store.config.readingTarget)p)") {
                         TextField("0", value: $readingPages, format: .number)
                             .textFieldStyle(.plain)
                             .foregroundColor(.white)
@@ -158,7 +158,7 @@ struct DailyLogView: View {
                                     .components(separatedBy: .whitespacesAndNewlines)
                                     .filter { !$0.isEmpty }
                                     .count
-                                Text("\\(count)/200 words")
+                                Text("\(count)/200 words")
                                     .font(.system(size: 10, weight: .regular))
                                     .foregroundColor(count > 200 ? .red : themeManager.colors.textMuted)
                                 Spacer()
@@ -220,69 +220,16 @@ struct DailyLogView: View {
                         if showRecent {
                             Divider().overlay(themeManager.colors.border)
 
-                            let recent = Array(store.entries.prefix(15))
-                            ForEach(Array(recent.enumerated()), id: \.element.id) { i, entry in
-                                let kpis = entry.kpis
-                                HStack(spacing: 0) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.dateString)
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(themeManager.colors.textPrimary)
-                                        Text("Eff: \(kpis?.efficiency ?? 0)  ·  TDI: \(kpis?.tdi ?? 0)%")
-                                            .font(.system(size: 10))
-                                            .foregroundColor(themeManager.colors.textSecondary)
-                                    }
-
-                                    Spacer()
-
-                                    HStack(spacing: 4) {
-                                        Button("Edit") {
-                                            loadEntryIntoForm(entry)
-                                        }
-                                        .font(.system(size: 10, weight: .medium))
-                                        .textCase(.uppercase)
-                                        .tracking(1)
-                                        .foregroundColor(themeManager.colors.accentDim)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(themeManager.colors.borderFaint)
-                                        .buttonStyle(.plain)
-
-                                        Button("DEL") {
-                                            store.deleteEntry(id: entry.id)
-                                        }
-                                        .font(.system(size: 10, weight: .medium))
-                                        .textCase(.uppercase)
-                                        .tracking(1)
-                                        .foregroundColor(themeManager.colors.textMuted)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(themeManager.colors.surface)
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(.horizontal)
-                                .padding(.vertical, 12)
-                                .overlay(alignment: .bottom) {
-                                    themeManager.colors.borderFaint.frame(height: 1)
-                                }
-                            }
-
-                            if store.entries.count > 15 {
-                                HStack {
-                                    Spacer()
-                                    Text("Showing 15 of \(store.entries.count) entries")
-                                        .font(.system(size: 10))
-                                        .foregroundColor(themeManager.colors.textMuted)
-                                        .padding(.vertical, 8)
-                                    Spacer()
+                            LazyVStack(spacing: 0) {
+                                ForEach(store.entries) { entry in
+                                    recentRow(entry)
                                 }
                             }
                         }
                     }
                     .background(themeManager.colors.surface)
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(themeManager.colors.border, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal)
                 }
             }
@@ -295,33 +242,119 @@ struct DailyLogView: View {
         .onChange(of: isVisible) { visible in
             if visible { loadEntryForDate() }
         }
-        .onChange(of: currentTDListCounts) { counts in
-            guard Calendar.current.isDateInToday(logDate) else { return }
-            totalItems = counts.totalItems
-            completedItems = counts.completedItems
+        .onChange(of: currentTDListCounts) { _ in
+            loadTaskCounts()
         }
-        .alert(editingExisting ? "Entry Updated" : "Data Log Committed", isPresented: $showAlert) {
-            Button("OK") { resetForm() }
+        .alert(saveFailed ? "Daily Log Not Saved" : (editingExisting ? "Entry Updated" : "Data Log Committed"), isPresented: $showAlert) {
+            Button("OK") { if !saveFailed { resetForm() } }
         } message: {
             Text(alertMessage)
         }
+        .sheet(item: $moveTarget) { entry in
+            moveSheet(entry)
+        }
+    }
+
+    private func recentRow(_ entry: Entry) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(entry.dateString) · \(entry.date.formatted(date: .omitted, time: .shortened))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(themeManager.colors.textPrimary)
+                Text("Eff: \(entry.kpis?.efficiency ?? 0) · TDI: \(entry.kpis?.tdi ?? 0)% · \(entry.readingPages) pages · \(entry.completedItems)/\(entry.totalItems) tasks")
+                    .font(.system(size: 10))
+                    .foregroundColor(themeManager.colors.textSecondary)
+            }
+            Spacer()
+            if store.vacationDays.contains(VacationDay(entry.date)) {
+                Label("Vacation", systemImage: "sun.max")
+                    .font(.system(size: 11))
+                    .foregroundColor(themeManager.colors.accent)
+            }
+            Button("Edit") { loadEntryIntoForm(entry) }
+            Button("Move date…") {
+                moveDate = entry.date
+                moveError = nil
+                moveTarget = entry
+            }
+            Button("Delete", role: .destructive) {
+                do {
+                    try store.deleteEntry(id: entry.id)
+                    if editingID == entry.id { resetForm() }
+                } catch {
+                    reportFailure(error)
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal)
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) {
+            themeManager.colors.borderFaint.frame(height: 1)
+        }
+    }
+
+    private func moveSheet(_ entry: Entry) -> some View {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Move saved log").font(.headline)
+                Text("\(entry.dateString) · \(entry.date.formatted(date: .omitted, time: .shortened)) · \(entry.readingPages) pages · \(entry.completedItems)/\(entry.totalItems) tasks")
+                Text("Choose an empty date. The saved metrics and any matching reflection will move together.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                DatePicker("New date", selection: $moveDate, displayedComponents: .date)
+                if let moveError {
+                    Text(moveError).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { moveTarget = nil }.keyboardShortcut(.cancelAction)
+                    Button("Move") {
+                        do {
+                            try store.moveLog(id: entry.id, to: moveDate)
+                            if editingID == entry.id {
+                                logDate = moveDate
+                            } else if Calendar.current.isDate(logDate, inSameDayAs: moveDate) {
+                                loadEntryForDate()
+                            }
+                            moveTarget = nil
+                        } catch {
+                            moveError = error.localizedDescription
+                        }
+                    }
+                    .disabled(Calendar.current.isDate(entry.date, inSameDayAs: moveDate))
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(24)
+            .frame(width: 400)
     }
 
     private var currentTDListCounts: TDListCounts {
-        TDListCounts(items: store.checklistItems)
+        TDListCounts(items: store.checklistItems(on: logDate))
     }
 
-    private func taskCounts(for date: Date) -> (total: Int, completed: Int) {
-        if let entry = store.entries.first(where: { Calendar.current.isDate($0.date, inSameDayAs: date) }) {
-            return (entry.totalItems, entry.completedItems)
+    private func loadTaskCounts() {
+        if let editingID, let entry = store.entries.first(where: { $0.id == editingID }) {
+            totalItems = entry.totalItems
+            completedItems = entry.completedItems
+        } else {
+            let counts = currentTDListCounts
+            totalItems = counts.totalItems
+            completedItems = counts.completedItems
         }
-        if Calendar.current.isDateInToday(date) {
-            return (currentTDListCounts.totalItems, currentTDListCounts.completedItems)
-        }
-        return (0, 0)
     }
 
     // MARK: - Date helpers
+
+    private func shiftDate(_ days: Int) {
+        guard let date = Calendar.current.date(byAdding: .day, value: days, to: logDate) else { return }
+        selectDate(date)
+    }
+
+    private func selectDate(_ date: Date) {
+        logDate = date
+        loadEntryForDate()
+    }
 
     private func formattedDate(_ date: Date) -> String {
         let f = DateFormatter()
@@ -334,30 +367,22 @@ struct DailyLogView: View {
     private func loadEntryForDate() {
         if let existing = store.entries.first(where: { Calendar.current.isDate($0.date, inSameDayAs: logDate) }) {
             loadEntryIntoForm(existing)
-        } else {
-            let counts = taskCounts(for: logDate)
-            totalItems = counts.total
-            completedItems = counts.completed
+            return
         }
-        if let journal = store.journalEntry(for: logDate) {
-            journalText = journal.text
-        } else {
-            journalText = ""
-        }
+        editingID = nil
+        sleepHours = 7
+        readingPages = 0
+        loadTaskCounts()
+        journalText = store.journalEntry(for: logDate)?.text ?? ""
     }
 
     private func loadEntryIntoForm(_ entry: Entry) {
         logDate = entry.date
         sleepHours = entry.sleepHours
-        socialMins = entry.socialMins
-        breakfast = entry.breakfast
-        lunch = entry.lunch
-        dinner = entry.dinner
         readingPages = entry.readingPages
         totalItems = entry.totalItems
         completedItems = entry.completedItems
-        meditated = entry.meditated
-        editingExisting = true
+        editingID = entry.id
         // Load journal text
         if let journal = store.journalEntry(for: entry.date) {
             journalText = journal.text
@@ -370,46 +395,36 @@ struct DailyLogView: View {
 
     private func submitEntry() {
         var entry = Entry(
+            id: editingID ?? UUID(),
             date: logDate,
             sleepHours: sleepHours,
-            socialMins: socialMins,
-            breakfast: breakfast,
-            lunch: lunch,
-            dinner: dinner,
             totalItems: totalItems,
             completedItems: completedItems,
-            readingPages: readingPages,
-            meditated: meditated
+            readingPages: readingPages
         )
-        store.addOrUpdate(entry: &entry)
-
-        // Submit journal reflection if non-empty
-        let trimmed = journalText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            store.addJournalEntry(date: logDate, text: trimmed)
+        do {
+            try store.addOrUpdate(entry: &entry, reflection: journalText)
+        } catch {
+            reportFailure(error)
+            return
         }
-
+        saveFailed = false
         if let kpis = entry.kpis {
-            alertMessage = "Efficiency: \(kpis.efficiency)/100 | TDI: \(kpis.tdi)%"
+            alertMessage = "\(entry.dateString) · Efficiency: \(kpis.efficiency)/100 | TDI: \(kpis.tdi)%"
         } else {
             alertMessage = "Entry saved for \(entry.dateString)."
         }
         showAlert = true
     }
 
+    private func reportFailure(_ error: Error) {
+        saveFailed = true
+        alertMessage = error.localizedDescription
+        showAlert = true
+    }
+
     private func resetForm() {
-        logDate = Date()
-        sleepHours = 7.0
-        socialMins = 0
-        breakfast = .standard
-        lunch = .standard
-        dinner = .standard
-        totalItems = currentTDListCounts.totalItems
-        completedItems = currentTDListCounts.completedItems
-        readingPages = 0
-        meditated = false
-        journalText = ""
-        editingExisting = false
+        selectDate(Date())
     }
 }
 
@@ -456,11 +471,40 @@ struct SectionLabel: View {
 struct SectionBox<Content: View>: View {
     @EnvironmentObject var themeManager: ThemeManager
     let title: String
+    var onRename: (() -> Void)? = nil
+    var onRemove: (() -> Void)? = nil
+    var colorSelection: Binding<UInt32?>? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(title)
+            HStack {
+                SectionLabel(title)
+                if let onRename {
+                    Button(action: onRename) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12))
+                            .foregroundColor(themeManager.colors.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Rename category")
+                    .accessibilityLabel("Rename \(title)")
+                }
+                if colorSelection != nil || onRemove != nil { Spacer() }
+                if let colorSelection {
+                    SectionColorPicker(title: title, selection: colorSelection)
+                }
+                if let onRemove {
+                    Button(action: onRemove) {
+                        Image(systemName: "minus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(themeManager.colors.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove section")
+                    .accessibilityLabel("Remove \(title)")
+                }
+            }
             content
         }
         .padding(18)
@@ -470,41 +514,14 @@ struct SectionBox<Content: View>: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(themeManager.colors.border, lineWidth: 1)
+                .stroke(sectionBorder, lineWidth: 1)
+                .allowsHitTesting(false)
         }
+    }
+
+    private var sectionBorder: Color {
+        guard let colorSelection else { return themeManager.colors.border }
+        return (colorSelection.wrappedValue.map(Color.init(rgb:)) ?? themeManager.colors.accent).opacity(0.55)
     }
 }
 
-struct DietPicker: View {
-    @EnvironmentObject var themeManager: ThemeManager
-    let label: String
-    @Binding var selection: DietCategory
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(themeManager.colors.textSecondary)
-                .textCase(.uppercase)
-                .tracking(1.5)
-            Picker("", selection: $selection) {
-                ForEach(DietCategory.allCases, id: \.self) { cat in
-                    Text(catDisplay(cat)).tag(cat)
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private func catDisplay(_ cat: DietCategory) -> String {
-        switch cat {
-        case .healthy: return "Healthy Meal"
-        case .fancy: return "Fancy Meal"
-        case .standard: return "Quick/Standard"
-        case .junk: return "Junk Food"
-        case .skipped: return "Skipped"
-        }
-    }
-}

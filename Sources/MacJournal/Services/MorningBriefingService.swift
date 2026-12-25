@@ -100,11 +100,15 @@ class MorningBriefingService: ObservableObject {
             } else {
                 prompt += "out of range\n"
             }
-            prompt += "  Social media: \(entry.socialMins) min\n"
-            prompt += "  Diet: breakfast=\(dietLabel(entry.breakfast)), lunch=\(dietLabel(entry.lunch)), dinner=\(dietLabel(entry.dinner))"
-            if hadJunk { prompt += " — JUNK FOOD DAY ⚠️" }
-            if allClean { prompt += " — clean day ✓" }
-            prompt += "\n"
+            if let minutes = entry.socialMins {
+                prompt += "  Social media: \(minutes) min\n"
+            }
+            if let breakfast = entry.breakfast, let lunch = entry.lunch, let dinner = entry.dinner {
+                prompt += "  Diet: breakfast=\(dietLabel(breakfast)), lunch=\(dietLabel(lunch)), dinner=\(dietLabel(dinner))"
+                if hadJunk { prompt += " — JUNK FOOD DAY ⚠️" }
+                if allClean { prompt += " — clean day ✓" }
+                prompt += "\n"
+            }
             prompt += "  Tasks: \(entry.completedItems)/\(entry.totalItems)"
             if !hasTasks { prompt += " — NO TASKS SET ⚠️" }
             else if allTasksDone { prompt += " — all done ✓"}
@@ -112,7 +116,9 @@ class MorningBriefingService: ObservableObject {
             prompt += "  Reading: \(entry.readingPages) pgs"
             if readingMet { prompt += " — hit target ✓" } else if config.readingTarget > 0 { prompt += " — below \(config.readingTarget) target" }
             prompt += "\n"
-            prompt += "  Meditated: \(entry.meditated ? "YES ✓" : "NO")\n"
+            if let meditated = entry.meditated {
+                prompt += "  Meditated: \(meditated ? "YES ✓" : "NO")\n"
+            }
             prompt += "  Efficiency: \(entry.kpis?.efficiency ?? 0)/100, TDI: \(entry.kpis?.tdi ?? 0)/100\n\n"
         }
 
@@ -120,14 +126,14 @@ class MorningBriefingService: ObservableObject {
         if !recentEntries.isEmpty {
             let count = recentEntries.count
             let avgSleep = recentEntries.map(\.sleepHours).reduce(0, +) / Double(count)
-            let avgSocial = Double(recentEntries.map(\.socialMins).reduce(0, +)) / Double(count)
+            let socialLogs = recentEntries.compactMap(\.socialMins)
             let avgReading = Double(recentEntries.map(\.readingPages).reduce(0, +)) / Double(count)
             let avgEff = Double(recentEntries.compactMap { $0.kpis?.efficiency }.reduce(0, +)) / Double(count)
             let avgTDI = Double(recentEntries.compactMap { $0.kpis?.tdi }.reduce(0, +)) / Double(count)
-            let medDays = recentEntries.filter(\.meditated).count
+            let meditationLogs = recentEntries.compactMap(\.meditated)
             let sleepOkDays = recentEntries.filter { $0.sleepHours >= config.sleepMin && $0.sleepHours <= config.sleepMax }.count
             let readingHitDays = recentEntries.filter { $0.readingPages >= config.readingTarget }.count
-            let junkDays = recentEntries.filter { $0.breakfast == .junk || $0.lunch == .junk || $0.dinner == .junk }.count
+            let dietLogs = recentEntries.filter { $0.breakfast != nil && $0.lunch != nil && $0.dinner != nil }
             let zeroTaskDays = recentEntries.filter { $0.totalItems == 0 }.count
             let allDoneDays = recentEntries.filter {
                 $0.totalItems > 0 && $0.completedItems == $0.totalItems
@@ -135,11 +141,19 @@ class MorningBriefingService: ObservableObject {
 
             prompt += "7-DAY SUMMARY:\n"
             prompt += "  Avg sleep: \(String(format: "%.1f", avgSleep))h | In range: \(sleepOkDays)/\(count) days\n"
-            prompt += "  Avg social media: \(String(format: "%.0f", avgSocial)) min/day\n"
-            prompt += "  Meditation: \(medDays)/\(count) days\n"
+            if !socialLogs.isEmpty {
+                let avgSocial = Double(socialLogs.reduce(0, +)) / Double(socialLogs.count)
+                prompt += "  Avg social media: \(String(format: "%.0f", avgSocial)) min/day\n"
+            }
+            if !meditationLogs.isEmpty {
+                prompt += "  Meditation: \(meditationLogs.filter { $0 }.count)/\(meditationLogs.count) days\n"
+            }
             prompt += "  Reading target (\u{2265}\(config.readingTarget)pgs): \(readingHitDays)/\(count) days\n"
             prompt += "  Avg reading: \(String(format: "%.0f", avgReading)) pgs/day\n"
-            prompt += "  Junk food days: \(junkDays)/\(count)\n"
+            if !dietLogs.isEmpty {
+                let junkDays = dietLogs.filter { $0.breakfast == .junk || $0.lunch == .junk || $0.dinner == .junk }.count
+                prompt += "  Junk food days: \(junkDays)/\(dietLogs.count)\n"
+            }
             prompt += "  Days with zero tasks set: \(zeroTaskDays)/\(count)\n"
             prompt += "  Days all tasks completed: \(allDoneDays)/\(count)\n"
             prompt += "  Avg efficiency: \(String(format: "%.0f", avgEff))/100 | Avg TDI: \(String(format: "%.0f", avgTDI))/100\n"

@@ -4,7 +4,7 @@ import Foundation
 //  TDList FEATURE
 //  ----------------------------------------------------------------------------
 //  Everything in this folder (Sources/MacJournal/TDList/) belongs to the
-//  "TD List" feature: the P0–P4 and Upcoming checklist, check-off timestamp
+//  "TD List" feature: editable custom sections and fixed Daily checklist, check-off timestamp
 //  tracking, the floating pop-out window, its daily-goals card, and legacy
 //  data migration.
 //
@@ -23,7 +23,7 @@ import Foundation
 //       - the 3 TD List arguments in the `AppData(...)` call in `save()`
 //
 //  3. Models/AppConfig.swift — delete the lines tagged `// [TDList]`:
-//       - `tdCheckoffTracking` in `AppConfig` (property, init, decode)
+//       - `tdCheckoffTracking`, `tdCategoryNames`, `tdCategories`, and section methods in `AppConfig`
 //       - `tdCheckoffEvents`, `checklistItems`, and `dailyGoals` as app data
 //         fields; `dailyRecurringTasks` is the legacy migration key
 //
@@ -34,7 +34,7 @@ import Foundation
 //         settings toggle block, and its load/save lines
 //
 //  5. Views/DashboardView.swift — delete the lines tagged `// [TDList]`:
-//       - `middleColumn` (TD List header, pop-out button, P0–P4 and Upcoming checklist)
+//       - `middleColumn` (TD List header, pop-out button, category checklist)
 //       - `checklistContent`, `toggleItem`, and `deleteItem`
 //
 //  6. Views/DailyLogView.swift — remove its automatic TD List task counts

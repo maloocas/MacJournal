@@ -76,10 +76,10 @@ struct TrapShootingView: View {
     @State private var formTemperature: String = ""
     @State private var formTimeOfDay: String = ""
     @State private var formShooters: Double = 1
-    @State private var formGun: String = "DT11"
-    @State private var formAmmo: String = "Nobel Sport Trap & Skeet 7.5 1330 fps"
+    @State private var formGun: String = ""
+    @State private var formAmmo: String = ""
     @State private var formIsCompetition: Bool = false
-    @State private var formLocation: String = "Renton Fish & Game Club"
+    @State private var formLocation: String = ""
     @State private var formExpanded: Bool = true
     @State private var editingSet: TrapShootingSet? = nil
 
@@ -191,7 +191,7 @@ struct TrapShootingView: View {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Gun").font(.system(size: 10, weight: .medium)).foregroundColor(themeManager.colors.textMuted)
-                            TextField("DT11", text: $formGun)
+                            TextField("Optional", text: $formGun)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 13))
                                 .foregroundColor(themeManager.colors.textPrimary)
@@ -201,7 +201,7 @@ struct TrapShootingView: View {
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Ammo").font(.system(size: 10, weight: .medium)).foregroundColor(themeManager.colors.textMuted)
-                            TextField("Nobel Sport Trap & Skeet 7.5 1330 fps", text: $formAmmo)
+                            TextField("Optional", text: $formAmmo)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 13))
                                 .foregroundColor(themeManager.colors.textPrimary)
@@ -214,7 +214,7 @@ struct TrapShootingView: View {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Location").font(.system(size: 10, weight: .medium)).foregroundColor(themeManager.colors.textMuted)
-                            TextField("Renton Fish & Game Club", text: $formLocation)
+                            TextField("Optional", text: $formLocation)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 13))
                                 .foregroundColor(themeManager.colors.textPrimary)
@@ -285,10 +285,10 @@ struct TrapShootingView: View {
         formTemperature = ""
         formTimeOfDay = ""
         formShooters = 1
-        formGun = "DT11"
-        formAmmo = "Nobel Sport Trap & Skeet 7.5 1330 fps"
+        formGun = ""
+        formAmmo = ""
         formIsCompetition = false
-        formLocation = "Renton Fish & Game Club"
+        formLocation = ""
     }
 
     private func saveRound() {

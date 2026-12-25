@@ -6,7 +6,7 @@ struct RadarChartView: View {
     @EnvironmentObject var themeManager: ThemeManager
     let values: [CGFloat] // 0-100 — one per label
     let labels: [String]
-    let maxValue: CGFloat = 100.0
+    private let maxValue: CGFloat = 100.0
 
     private var lineColor: Color { themeManager.colors.chartLine }
     private var gridColor: Color { themeManager.colors.chartGrid }
@@ -16,7 +16,7 @@ struct RadarChartView: View {
         Canvas { context, size in
             let cx = size.width / 2
             let cy = size.height / 2
-            let radius = min(cx, cy) * 0.75
+            let radius = min(cx, cy) * 0.56
             let count = values.count
             guard count > 2 else { return }
 
@@ -45,11 +45,10 @@ struct RadarChartView: View {
                 line.addLine(to: CGPoint(x: x, y: y))
                 context.stroke(line, with: .color(gridColor), lineWidth: 0.5)
 
-                // label
-                let labelX = cx + (radius + 16) * sin(angle)
-                let labelY = cy - (radius + 16) * cos(angle)
+                let labelX = cx + (radius + 15) * sin(angle)
+                let labelY = cy - (radius + 15) * cos(angle)
                 context.draw(
-                    Text(labels[i]).font(.system(size: 8)).foregroundColor(themeManager.colors.textSecondary),
+                    Text(labels[i]).font(.system(size: 9)).foregroundColor(themeManager.colors.textSecondary),
                     at: CGPoint(x: labelX, y: labelY)
                 )
             }
@@ -81,14 +80,11 @@ struct RadarChartView: View {
                 context.stroke(Path(ellipseIn: dot), with: .color(themeManager.colors.dotStroke), lineWidth: 1)
             }
         }
-        .aspectRatio(1, contentMode: .fit)
+        .frame(height: 150)
+        .accessibilityLabel(labels.joined(separator: ", "))
     }
 
     private func angleFor(index: Int, count: Int) -> CGFloat {
-        // start from top (3π/2) moving clockwise
-        let slice = 2.0 * CGFloat.pi / CGFloat(count)
-        // offset so first label is at top
-        // 3π/2 is straight up
-        return 3.0 * CGFloat.pi / 2.0 + CGFloat(index) * slice
+        CGFloat(index) * 2 * .pi / CGFloat(count)
     }
 }

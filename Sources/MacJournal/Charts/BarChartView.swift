@@ -9,7 +9,7 @@ struct BarChartView: View {
     let totalItems: Int
 
     struct BarItem: Identifiable {
-        let id = UUID()
+        var id: String { type }
         let category: String
         let type: String
         let value: Int
@@ -18,25 +18,32 @@ struct BarChartView: View {
     var bars: [BarItem] {
         [
             BarItem(category: "Tasks", type: "Completed", value: completedItems),
-            BarItem(category: "Tasks", type: "Total", value: max(totalItems, completedItems)),
+            BarItem(category: "Tasks", type: "Total", value: totalItems),
         ]
     }
 
     var body: some View {
-        Chart(bars) { item in
-            BarMark(
-                x: .value("Category", item.category),
-                y: .value("Count", item.value)
-            )
-            .foregroundStyle(by: .value("Type", item.type))
-            .position(by: .value("Type", item.type))
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(completedItems) completed · \(totalItems) total")
+                .font(.system(size: 11))
+                .foregroundColor(themeManager.colors.textPrimary)
+            Chart(bars) { item in
+                BarMark(
+                    x: .value("Category", item.category),
+                    y: .value("Count", item.value)
+                )
+                .foregroundStyle(by: .value("Type", item.type))
+                .position(by: .value("Type", item.type))
+            }
+            .chartForegroundStyleScale([
+                "Completed": themeManager.colors.accent,
+                "Total": themeManager.colors.textSecondary
+            ])
+            .chartLegend(position: .bottom, spacing: 8)
+            .chartYScale(range: .plotDimension(padding: 8))
+            .chartXAxis { AxisMarks { AxisValueLabel().foregroundStyle(themeManager.colors.textSecondary) } }
+            .frame(height: 120)
+            .drawingGroup()
         }
-        .chartForegroundStyleScale([
-            "Completed": themeManager.colors.accent,
-            "Total": themeManager.colors.accentDim
-        ])
-        .chartLegend(position: .bottom, spacing: 8)
-        .chartXAxis { AxisMarks { AxisValueLabel().foregroundStyle(themeManager.colors.textSecondary) } }
-        .drawingGroup()
     }
 }

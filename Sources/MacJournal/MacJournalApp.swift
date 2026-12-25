@@ -7,13 +7,26 @@ import AppKit
 struct MacJournalApp: App {
     @StateObject private var store = DataStore.shared
     @StateObject private var themeManager = ThemeManager.shared
+    @StateObject private var googleCalendar = GoogleCalendarController()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(themeManager)
+                .environmentObject(googleCalendar)
                 .preferredColorScheme(.dark)
+                .task { googleCalendar.start(store: store) }
+                .onLocalDayRefresh { store.refreshTodayChecklist() }
+                .safeAreaInset(edge: .top) {
+                    if let error = store.persistenceError {
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .padding(8)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
                 .onAppear {
                     // Enforce GPU-accelerated layer backing for all windows
                     NSApp.windows.forEach { window in
@@ -100,7 +113,6 @@ struct MacJournalApp: App {
 struct ContentView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var themeManager: ThemeManager
-    @Namespace private var sidebarNamespace
     @State private var selectedTab: Tab = .dashboard
     @State private var entryCount: Int = 0
     @State private var showSettingsPopup = false
@@ -120,6 +132,8 @@ struct ContentView: View {
     enum Tab: String, CaseIterable {
         case dashboard = "Dashboard"
         case dailyLog = "Daily Log"
+        case studyPlan = "Study Plan"
+        case collegeApps = "College Apps"
         case tdList = "TD List" // [TDList]
         case stats = "Stats"
         case insights = "Insights"
@@ -137,6 +151,8 @@ struct ContentView: View {
             case .stats: return "chart.xyaxis.line"
             case .insights: return "lightbulb"
             case .goals: return "target"
+            case .studyPlan: return "books.vertical"
+            case .collegeApps: return "graduationcap"
             case .subscriptions: return "creditcard"
             case .trapShooting: return "scope"
             }
@@ -158,52 +174,9 @@ struct ContentView: View {
                         themeManager.colors.sectionDivider.frame(height: 1)
                     }
 
-                // Apple-style sidebar items with continuous rounded corners
-                VStack(spacing: 2) {
-                    ForEach(Tab.allCases, id: \.self) { tab in
-                        let isSelected = selectedTab == tab
-                        Button(action: {
-                            withAnimation(.snappy(duration: 0.35)) {
-                                selectedTab = tab
-                            }
-                        }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                                    .frame(width: 18)
-                                    .foregroundColor(isSelected ? themeManager.colors.accent : themeManager.colors.textSecondary)
-                                Text(tab.rawValue)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                                    .textCase(.uppercase)
-                                    .tracking(1.5)
-                                Spacer()
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .foregroundColor(isSelected ? themeManager.colors.textPrimary : themeManager.colors.textSecondary)
-                            .background(
-                                Group {
-                                    if isSelected {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(themeManager.colors.accent.opacity(0.12))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .stroke(themeManager.colors.accent.opacity(0.25), lineWidth: 1)
-                                            )
-                                            .matchedGeometryEffect(id: "sidebarHighlight", in: sidebarNamespace)
-                                    }
-                                }
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-                .animation(.snappy(duration: 0.35), value: selectedTab)
-
-                Spacer()
+                SidebarTabs(selectedTab: $selectedTab)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
 
                 HStack(spacing: 0) {
                     Button(action: { showSettingsPopup = true }) {
@@ -266,6 +239,12 @@ struct ContentView: View {
                 .transition(.opacity)
         case .dailyLog:
             DailyLogView(isVisible: true)
+                .transition(.opacity)
+        case .studyPlan:
+            StudyPlanView()
+                .transition(.opacity)
+        case .collegeApps:
+            CollegeAppsView()
                 .transition(.opacity)
         case .stats:
             StatsView()
@@ -361,6 +340,10 @@ struct ContentView: View {
                             .toggleStyle(.switch) // [TDList]
                             .tint(themeManager.colors.accent) // [TDList]
                             .padding(.horizontal, 20) // [TDList]
+                        }
+
+                        settingsSection("GOOGLE CALENDAR") {
+                            GoogleCalendarSettingsView()
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
@@ -584,6 +567,8 @@ struct ContentView: View {
             sleepMax: max(settingsSleepMin, settingsSleepMax),
             sleepPenaltyThreshold: max(0, min(settingsSleepPenalty, settingsSleepMin)),
             tdCheckoffTracking: settingsTDCheckoffTracking, // [TDList]
+            tdCategoryNames: store.config.tdCategoryNames, // [TDList]
+            tdCategories: store.config.tdCategories, // [TDList]
             statsWindowDays: max(1, settingsStatsWindowDays),
             accentColor: settingsAccentColor,
             llmConfig: llmConfig

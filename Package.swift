@@ -17,6 +17,10 @@ let package = Package(
             resources: [
                 .process("Services/export_helper.html"),
             ]
+        ),
+        .testTarget(
+            name: "MacJournalTests",
+            dependencies: ["MacJournal"]
         )
     ]
 )

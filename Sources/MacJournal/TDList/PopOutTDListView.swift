@@ -176,7 +176,7 @@ struct PopOutTDListView: View {
 
     private var checklistSections: some View {
         VStack(spacing: 10) {
-            ForEach(ChecklistItem.Priority.allCases, id: \.self) { priority in
+            ForEach(store.config.tdCategories, id: \.self) { priority in
                 let items = store.checklistItems.filter { $0.priority == priority }
                 sectionBlock(priority: priority, items: items)
             }
@@ -186,7 +186,7 @@ struct PopOutTDListView: View {
 
     private func sectionBlock(priority: ChecklistItem.Priority, items: [ChecklistItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(priority.title) (\(items.count))")
+            Text("\(store.config.tdCategoryTitle(for: priority)) (\(items.count))")
                 .font(.system(size: 10, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(1.5)
@@ -221,7 +221,6 @@ struct PopOutTDListView: View {
                 .font(.system(size: 10))
                 .foregroundColor(themeManager.colors.textMuted)
                 .help("Drag to change priority")
-                .draggable(item.id.uuidString)
 
             Button(action: { store.toggleChecklistItem(item) }) {
                 HStack(spacing: 6) {
@@ -256,16 +255,21 @@ struct PopOutTDListView: View {
             }
             .buttonStyle(.plain)
 
-            Button(action: { store.deleteChecklistItem(item) }) {
-                Image(systemName: "trash")
-                    .font(.system(size: 10))
-                    .foregroundColor(themeManager.colors.textMuted.opacity(0.7))
-            }
-            .buttonStyle(.plain)
-            .help("Delete")
+            TaskDurationField(minutes: Binding(
+                get: { item.durationMinutes },
+                set: { store.updateChecklistItemDuration(item, minutes: $0) }
+            ))
+            .font(.system(size: 10))
+            .accessibilityLabel("Duration for \(item.text)")
+
+            ChecklistDeleteButton(item: item, onDelete: { store.deleteChecklistItem(item) })
+                .font(.system(size: 10))
+                .foregroundColor(themeManager.colors.textMuted.opacity(0.7))
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        .draggable(item.id.uuidString)
     }
 
     private var color: Color {

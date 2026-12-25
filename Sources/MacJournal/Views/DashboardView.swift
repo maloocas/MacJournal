@@ -6,7 +6,7 @@ struct DashboardView: View {
     @EnvironmentObject var store: DataStore
     @EnvironmentObject var themeManager: ThemeManager
 
-    @State private var weekEntries: [Entry] = []
+    @State private var logSnapshot: DashboardLogSnapshot?
     @State private var avgTDI: Double = 0
     @State private var avgEfficiency: Double = 0
     @State private var avgFocusRatio: Double = 0
@@ -15,7 +15,8 @@ struct DashboardView: View {
     @State private var avgSocial: Double = 0
     @State private var meditationStreak: Int = 0
     @State private var readingStreak: Int = 0
-    @State private var pastWeekEntries: [Entry] = []
+
+    private var latestEntry: Entry? { logSnapshot?.latest }
 
     var body: some View {
         HStack(alignment: .top, spacing: 20) {
@@ -29,8 +30,12 @@ struct DashboardView: View {
 
         .padding(20)
         .background(themeManager.colors.background)
-        .onAppear(perform: recomputeMetrics)
-        .onReceive(store.$entries) { _ in recomputeMetrics() }
+        .onReceive(store.$entries.combineLatest(store.$config)) { entries, config in
+            recomputeMetrics(entries: entries, readingTarget: config.readingTarget)
+        }
+        .onLocalDayRefresh {
+            recomputeMetrics(entries: store.entries, readingTarget: store.config.readingTarget)
+        }
     }
 
     // MARK: - Left Column (KPI Wall)
@@ -40,7 +45,10 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionHeader(title: "KPIs")
 
-                if let latest = store.latestEntry, let kpis = latest.kpis {
+                if let latest = latestEntry, let kpis = latest.kpis {
+                    Text("Daily Log · \(latest.dateString)")
+                        .font(.system(size: 11))
+                        .foregroundColor(themeManager.colors.textMuted)
                     KpiSectionLabel("Performance")
 
                     CompactKpiCard(
@@ -59,13 +67,15 @@ struct DashboardView: View {
                         accent: MetricColors().efficiency
                     )
 
-                    CompactKpiCard(
-                        label: "Focus Ratio",
-                        value: String(format: "%.2f", kpis.focusRatio),
-                        unit: "",
-                        delta: deltaString(today: kpis.focusRatio, avg: avgFocusRatio),
-                        accent: Color(red: 0.95, green: 0.70, blue: 0.40)
-                    )
+                    if let focusRatio = kpis.focusRatio {
+                        CompactKpiCard(
+                            label: "Focus Ratio",
+                            value: String(format: "%.2f", focusRatio),
+                            unit: "",
+                            delta: deltaString(today: focusRatio, avg: avgFocusRatio),
+                            accent: Color(red: 0.95, green: 0.70, blue: 0.40)
+                        )
+                    }
 
                     KpiSectionLabel("Health & Habits")
                         .padding(.top, 6)
@@ -91,20 +101,24 @@ struct DashboardView: View {
                         accent: MetricColors().reading
                     )
 
-                    CompactKpiCard(
-                        label: "Social Media",
-                        value: "\(latest.socialMins)",
-                        unit: "min",
-                        delta: deltaString(today: Double(latest.socialMins), avg: avgSocial, inverted: true),
-                        accent: MetricColors().social
-                    )
+                    if let minutes = latest.socialMins {
+                        CompactKpiCard(
+                            label: "Social Media",
+                            value: "\(minutes)",
+                            unit: "min",
+                            delta: deltaString(today: Double(minutes), avg: avgSocial),
+                            accent: MetricColors().social
+                        )
+                    }
 
-                    CompactKpiCard(
-                        label: "Diet Score",
-                        value: dietScoreText,
-                        unit: "",
-                        accent: dietColor
-                    )
+                    if let score = latest.dietScore {
+                        CompactKpiCard(
+                            label: "Diet Score",
+                            value: score > 0 ? "+\(score)" : "\(score)",
+                            unit: "",
+                            accent: dietColor(score)
+                        )
+                    }
 
                     KpiSectionLabel("Execution")
                         .padding(.top, 6)
@@ -136,17 +150,19 @@ struct DashboardView: View {
                             .frame(maxWidth: .infinity)
                     }
 
-                    KpiSectionLabel("Quick Check")
-                        .padding(.top, 6)
+                    if let meditated = latest.meditated {
+                        KpiSectionLabel("Quick Check")
+                            .padding(.top, 6)
 
-                    CompactKpiCard(
-                        label: "Meditated",
-                        value: latest.meditated ? "YES" : "NO",
-                        unit: "",
-                        statusBadge: latest.meditated ? "checkmark.circle.fill" : "xmark.circle.fill",
-                        statusColor: latest.meditated ? MetricColors().meditation : themeManager.colors.textMuted,
-                        accent: latest.meditated ? MetricColors().meditation : themeManager.colors.textMuted
-                    )
+                        CompactKpiCard(
+                            label: "Meditated",
+                            value: meditated ? "YES" : "NO",
+                            unit: "",
+                            statusBadge: meditated ? "checkmark.circle.fill" : "xmark.circle.fill",
+                            statusColor: meditated ? MetricColors().meditation : themeManager.colors.textMuted,
+                            accent: meditated ? MetricColors().meditation : themeManager.colors.textMuted
+                        )
+                    }
                 } else {
                     ForEach(0..<8, id: \.self) { _ in
                         EmptyCompactKpiCard()
@@ -161,74 +177,60 @@ struct DashboardView: View {
 
     // MARK: - Metric Recompute
 
-    private func recomputeMetrics() {
+    private func recomputeMetrics(entries: [Entry], readingTarget: Int) {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        guard let sevenDaysAgo = calendar.date(byAdding: .day, value: -7, to: today) else { return }
-        let entries = store.entries.filter { entry in
-            let day = calendar.startOfDay(for: entry.date)
-            return day >= sevenDaysAgo && day < today
-        }
-        weekEntries = entries
-        pastWeekEntries = entries
+        let now = Date()
+        let snapshot = DashboardLogSnapshot(entries: entries, now: now, calendar: calendar)
+        logSnapshot = snapshot
 
-        let tdiVals = entries.compactMap { $0.kpis?.tdi }.map(Double.init)
+        let baseline: [Entry]
+        if let latest = snapshot.latest, let previousDay = calendar.date(byAdding: .day, value: -1, to: latest.date) {
+            baseline = StatsTimeline(entries: entries, windowDays: 7, now: previousDay, calendar: calendar).days.compactMap(\.entry)
+        } else {
+            baseline = []
+        }
+        let tdiVals = baseline.compactMap { $0.kpis?.tdi }.map(Double.init)
         avgTDI = tdiVals.isEmpty ? 0 : tdiVals.reduce(0, +) / Double(tdiVals.count)
 
-        let effVals = entries.compactMap { $0.kpis?.efficiency }.map(Double.init)
+        let effVals = baseline.compactMap { $0.kpis?.efficiency }.map(Double.init)
         avgEfficiency = effVals.isEmpty ? 0 : effVals.reduce(0, +) / Double(effVals.count)
 
-        let focusVals = entries.compactMap { $0.kpis?.focusRatio }
+        let focusVals = baseline.compactMap { $0.kpis?.focusRatio }
         avgFocusRatio = focusVals.isEmpty ? 0 : focusVals.reduce(0, +) / Double(focusVals.count)
 
-        let sleepVals = entries.map { $0.sleepHours }
+        let sleepVals = baseline.map { $0.sleepHours }
         avgSleep = sleepVals.isEmpty ? 0 : sleepVals.reduce(0, +) / Double(sleepVals.count)
 
-        let readVals = entries.map { Double($0.readingPages) }
+        let readVals = baseline.map { Double($0.readingPages) }
         avgReading = readVals.isEmpty ? 0 : readVals.reduce(0, +) / Double(readVals.count)
 
-        let socialVals = entries.map { Double($0.socialMins) }
+        let socialVals = baseline.compactMap { $0.socialMins.map(Double.init) }
         avgSocial = socialVals.isEmpty ? 0 : socialVals.reduce(0, +) / Double(socialVals.count)
 
-        meditationStreak = computeStreak { $0.meditated }
-        readingStreak = computeStreak { $0.readingPages >= store.config.readingTarget }
+        let today = calendar.startOfDay(for: now)
+        meditationStreak = computeStreak(entries: entries, today: today, calendar: calendar) { $0.meditated == true }
+        readingStreak = computeStreak(entries: entries, today: today, calendar: calendar) { $0.readingPages >= readingTarget }
     }
 
-    private func deltaString(today: Double, avg: Double, inverted: Bool = false) -> String? {
+    private func deltaString(today: Double, avg: Double) -> String? {
         guard avg > 0 else { return nil }
         let diff = today - avg
         if abs(diff) < 0.01 { return "\u{2014}" }
-        let arrow = (inverted ? (diff > 0 ? "\u{2191}" : "\u{2193}") : (diff > 0 ? "\u{2191}" : "\u{2193}"))
+        let arrow = diff > 0 ? "\u{2191}" : "\u{2193}"
         return "\(arrow) \(String(format: "%.1f", abs(diff)))"
     }
 
     private var sleepInRange: Bool {
-        guard let latest = store.latestEntry else { return false }
+        guard let latest = latestEntry else { return false }
         return latest.sleepHours >= store.config.sleepMin && latest.sleepHours <= store.config.sleepMax
     }
 
     private var readingTargetMet: Bool {
-        guard let latest = store.latestEntry else { return false }
+        guard let latest = latestEntry else { return false }
         return latest.readingPages >= store.config.readingTarget
     }
 
-    private var dietScoreText: String {
-        guard let latest = store.latestEntry else { return "--" }
-        var score = 0
-        for meal in [latest.breakfast, latest.lunch, latest.dinner] {
-            if meal == .healthy { score += 5 }
-            else if meal == .junk || meal == .skipped { score -= 5 }
-        }
-        return score > 0 ? "+\(score)" : "\(score)"
-    }
-
-    private var dietColor: Color {
-        guard let latest = store.latestEntry else { return themeManager.colors.textMuted }
-        var score = 0
-        for meal in [latest.breakfast, latest.lunch, latest.dinner] {
-            if meal == .healthy { score += 5 }
-            else if meal == .junk || meal == .skipped { score -= 5 }
-        }
+    private func dietColor(_ score: Int) -> Color {
         if score >= 10 { return Color(red: 0.55, green: 0.80, blue: 0.55) }
         if score >= 0 { return MetricColors().tdi }
         if score >= -5 { return MetricColors().reading }
@@ -237,10 +239,8 @@ struct DashboardView: View {
 
     // MARK: - Streaks
 
-    private func computeStreak(matches: (Entry) -> Bool) -> Int {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let sorted = store.entries
+    private func computeStreak(entries: [Entry], today: Date, calendar: Calendar, matches: (Entry) -> Bool) -> Int {
+        let sorted = entries
             .filter { calendar.startOfDay(for: $0.date) <= today }
             .sorted { $0.date > $1.date }
 
@@ -289,16 +289,17 @@ struct DashboardView: View {
     private var checklistContent: some View { // [TDList]
         ScrollView {
             VStack(spacing: 16) {
-                ForEach(ChecklistItem.Priority.allCases, id: \.self) { priority in
+                ForEach(store.config.tdCategories, id: \.self) { priority in
                     let items = store.checklistItems.filter { $0.priority == priority }
-                    SectionBox(title: "\(priority.title) (\(items.count))") {
+                    SectionBox(title: "\(store.config.tdCategoryTitle(for: priority)) (\(items.count))") {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
                                 ChecklistItemRow(
                                     item: item,
                                     onToggle: { toggleItem(item) },
                                     onDelete: { deleteItem(item) },
-                                    onEdit: nil
+                                    onEdit: nil,
+                                    onDurationChange: { store.updateChecklistItemDuration(item, minutes: $0) }
                                 )
                                 if idx < items.count - 1 {
                                     Divider().overlay(themeManager.colors.borderFaint)
@@ -322,61 +323,44 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 16) {
             SectionHeader(title: "Charts")
 
-            if let latest = store.latestEntry, let kpis = latest.kpis {
-                chartContent(latest: latest, kpis: kpis)
-            } else {
-                emptyChartContent
-            }
-        }
-    }
+            ScrollView {
+                VStack(spacing: 20) {
+                    let entryDate = latestEntry?.dateString
+                    ChartBox(title: "Daily KPI Radar", detail: entryDate.map { "\($0) · Scores bounded to 0–100%" }) {
+                        if let scores = logSnapshot?.radarScores {
+                            RadarChartView(values: scores.map { CGFloat($0.value) },
+                                           labels: scores.map { "\($0.label) \(Int($0.value.rounded()))%" })
+                                .padding(.horizontal)
+                        } else {
+                            noChartData
+                        }
+                    }
 
-    private func chartContent(latest: Entry, kpis: KPIs) -> some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                ChartBox(title: "Efficiency Radar") {
-                    RadarChartView(
-                        values: [
-                            CGFloat(min(kpis.taskExecution, 100)),
-                            CGFloat(kpis.readingScore),
-                            CGFloat(min(100, max(0, 100 - Double(latest.socialMins) * store.config.socialWeight * 2))),
-                            CGFloat(min(kpis.sleepMetric, 100))
-                        ],
-                        labels: ["Task Exec", "Reading", "Focus", "Rest"]
-                    )
-                    .padding()
-                }
+                    ChartBox(title: "Task Completion", detail: entryDate) {
+                        if let latest = latestEntry {
+                            BarChartView(completedItems: latest.completedItems, totalItems: latest.totalItems)
+                                .padding(.horizontal)
+                        } else {
+                            noChartData
+                        }
+                    }
 
-                ChartBox(title: "Task Completion") {
-                    BarChartView(
-                        completedItems: latest.completedItems,
-                        totalItems: latest.totalItems
-                    )
-                    .padding()
-                }
-
-                ChartBox(title: "Dietary Distribution") {
-                    let weekEntries = pastWeekEntries
-                    if weekEntries.isEmpty {
-                        EmptyChartSkeleton()
-                            .padding()
-                    } else {
-                        let dietValues = dietDistribution(from: weekEntries)
-                        DonutChartView(values: dietValues)
-                            .padding()
+                    if let counts = logSnapshot?.dietCounts, !counts.isEmpty {
+                        ChartBox(title: "Dietary Distribution", detail: logSnapshot?.dietRangeText) {
+                            DonutChartView(values: dietSlices(counts))
+                                .padding(.horizontal)
+                        }
                     }
                 }
             }
         }
     }
 
-    private var emptyChartContent: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                EmptyChartBox(title: "Efficiency Radar")
-                EmptyChartBox(title: "Task Completion")
-                EmptyChartBox(title: "Dietary Distribution")
-            }
-        }
+    private var noChartData: some View {
+        Text("No Daily Log data")
+            .font(.system(size: 11))
+            .foregroundColor(themeManager.colors.textMuted)
+            .frame(maxWidth: .infinity, minHeight: 100)
     }
 
     // MARK: - Checklist Actions // [TDList]
@@ -389,33 +373,51 @@ struct DashboardView: View {
         store.deleteChecklistItem(item) // [TDList]
     }
 
-    // MARK: - Diet Helpers
+    private func dietSlices(_ counts: [DietCategory: Int]) -> [DonutChartView.Slice] {
+        let colors = themeManager.colors
+        return DietCategory.allCases.compactMap { category in
+            guard let count = counts[category] else { return nil }
+            let color: Color
+            switch category {
+            case .healthy: color = colors.accent
+            case .fancy: color = MetricColors().reading
+            case .standard: color = colors.textSecondary
+            case .junk: color = MetricColors().social
+            case .skipped: color = colors.textMuted
+            }
+            return DonutChartView.Slice(category: category, count: count, color: color)
+        }
+    }
+}
 
-    private func dietDistribution(from entries: [Entry]) -> [(label: String, value: Double, color: Color)] {
-        var counts: [String: Double] = [:]
-        for entry in entries {
-            for meal in [entry.breakfast, entry.lunch, entry.dinner] {
-                let key: String
-                switch meal {
-                case .healthy: key = "Healthy"
-                case .fancy: key = "Fancy"
-                case .standard: key = "Standard"
-                case .junk: key = "Junk"
-                case .skipped: key = "Skipped"
+struct DashboardLogSnapshot {
+    let latest: Entry?
+    let dietCounts: [DietCategory: Int]
+    let dietRangeText: String
+
+    init(entries: [Entry], now: Date, calendar: Calendar) {
+        let week = StatsTimeline(entries: entries, windowDays: 7, now: now, calendar: calendar)
+        latest = entries.lazy.filter { $0.date < week.window.end }.max { $0.date < $1.date }
+        var counts: [DietCategory: Int] = [:]
+        for day in week.days {
+            for entry in day.logs {
+                for case let meal? in [entry.breakfast, entry.lunch, entry.dinner] {
+                    counts[meal, default: 0] += 1
                 }
-                counts[key, default: 0] += 1
             }
         }
-        let c = themeManager.colors
-        let colors: [String: Color] = [
-            "Healthy": c.accent,
-            "Standard": c.textSecondary,
-            "Fancy": c.accentDim,
-            "Junk": c.textMuted,
-            "Skipped": c.borderFaint
-        ]
-        return counts.map { (label: $0.key, value: $0.value, color: colors[$0.key, default: .gray]) }
-            .sorted { $0.value > $1.value }
+        dietCounts = counts
+        let format = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+        dietRangeText = "\(week.window.start.formatted(format)) – \(now.formatted(format)) · Logged meals"
+    }
+
+    var radarScores: [(label: String, value: Double)]? {
+        guard let kpis = latest?.kpis else { return nil }
+        return [
+            ("Task execution", kpis.taskExecution),
+            ("Reading score", Double(kpis.readingScore)),
+            ("Sleep metric", kpis.sleepMetric)
+        ].map { ($0.0, min(100, max(0, $0.1))) }
     }
 }
 
@@ -594,19 +596,27 @@ struct KpiSectionLabel: View {
 
 // MARK: - Chart Box
 
-struct ChartBox<Content: View>: View {
+private struct ChartBox<Content: View>: View {
     @EnvironmentObject var themeManager: ThemeManager
     let title: String
+    let detail: String?
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(themeManager.colors.textSecondary)
-                .textCase(.uppercase)
-                .tracking(1.5)
-                .padding(.horizontal)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(themeManager.colors.textSecondary)
+                    .textCase(.uppercase)
+                    .tracking(1.5)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 10))
+                        .foregroundColor(themeManager.colors.textMuted)
+                }
+            }
+            .padding(.horizontal)
 
             content
         }
@@ -622,72 +632,6 @@ struct ChartBox<Content: View>: View {
     }
 }
 
-// MARK: - Chart Box (empty)
 
-struct EmptyChartBox: View {
-    @EnvironmentObject var themeManager: ThemeManager
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(themeManager.colors.textSecondary)
-                .textCase(.uppercase)
-                .tracking(1.5)
-                .padding(.horizontal)
-
-            EmptyChartSkeleton()
-                .padding()
-        }
-        .padding(.vertical, 16)
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(themeManager.colors.surface)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(themeManager.colors.border, lineWidth: 1)
-        }
-    }
-}
-
-// MARK: - Empty Chart Skeleton
-
-struct EmptyChartSkeleton: View {
-    @EnvironmentObject var themeManager: ThemeManager
-
-    var body: some View {
-        Canvas { context, size in
-            let gridColor = themeManager.colors.chartGrid
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let r = min(size.width, size.height) * 0.45
-
-            for ringFraction: CGFloat in [0.3, 0.5, 0.75, 1.0] {
-                let rr = r * ringFraction
-                let rect = CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)
-                let path = Path(ellipseIn: rect)
-                context.stroke(path, with: .color(gridColor), lineWidth: 0.5)
-            }
-
-            var hLine = Path()
-            hLine.move(to: CGPoint(x: center.x - r, y: center.y))
-            hLine.addLine(to: CGPoint(x: center.x + r, y: center.y))
-            context.stroke(hLine, with: .color(gridColor), lineWidth: 0.5)
-
-            var vLine = Path()
-            vLine.move(to: CGPoint(x: center.x, y: center.y - r))
-            vLine.addLine(to: CGPoint(x: center.x, y: center.y + r))
-            context.stroke(vLine, with: .color(gridColor), lineWidth: 0.5)
-
-            context.draw(
-                Text("No Data")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(themeManager.colors.textMuted),
-                at: center
-        )
-        }
-    }
-}
 
 

@@ -35,6 +35,13 @@ playground.xcworkspace
 # ── Secrets ──
 Resources/google_credentials.json
 secrets.json
+.env
+.env.*
+credentials.json
+client_secret*.json
+*.p12
+*.p8
+*.pem
 
 # ── Compiled App Bundles ──
 *.app/
@@ -45,6 +52,14 @@ secrets.json
 
 # ── Runtime Data ──
 Backups/
+data.json
+data.json.*
+macjournal_backup_*.json
+MacJournal_export*.json
+MacJournal_export*.csv
+*.log
+*.bak
+*.sqlite*
 
 # ── Editor Config ──
 .vscode/

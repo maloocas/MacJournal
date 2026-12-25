@@ -59,9 +59,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key>
     <string>MacJournal</string>
     <key>CFBundleVersion</key>
-    <string>1.2.0</string>
+    <string>2.0.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.0</string>
+    <string>2.0.0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -101,7 +101,6 @@ xattr -cr "$APP_BUNDLE" 2>/dev/null || true
 
 # ── 5. Distributable .dmg ──────────────────────────────────────────────────
 echo "→ Creating distributable Disk Image..."
-rm -rf "$PROJECT_DIR/dist"
 mkdir -p "$PROJECT_DIR/dist"
 
 STAGING="$(mktemp -d)"

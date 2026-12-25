@@ -3,73 +3,125 @@ import SwiftUI
 // MARK: - Interactive TD List Tab
 
 struct TDListView: View {
-    @EnvironmentObject var store: DataStore
-    @EnvironmentObject var themeManager: ThemeManager
+    @EnvironmentObject private var store: DataStore
+    @EnvironmentObject private var themeManager: ThemeManager
+    @State private var daySelection = PlannerDaySelection()
+
+    var body: some View {
+        HSplitView {
+            VStack(spacing: 0) {
+                ChecklistDayPane(date: daySelection.selectedDate, items: store.checklistItems(on: daySelection.selectedDate))
+                    .id(daySelection.selectedDate)
+            }
+            .frame(minWidth: 360)
+
+            DayPlannerView(daySelection: $daySelection)
+                .padding(.vertical, 16)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 340, idealWidth: 420)
+        }
+        .background(themeManager.colors.background)
+    }
+}
+
+private struct ChecklistDayPane: View {
+    @EnvironmentObject private var store: DataStore
+    @EnvironmentObject private var themeManager: ThemeManager
+    let date: Date
+    let items: [ChecklistItem]
 
     @State private var newItemTexts: [ChecklistItem.Priority: String] = [:]
+    @State private var newItemDurations: [ChecklistItem.Priority: Int] = [:]
     @State private var showClearAllConfirm = false
+    @State private var categoryToRename: ChecklistItem.Priority?
+    @State private var categoryName = ""
+    @State private var showRenameCategory = false
+    @State private var showAddCategory = false
+    @State private var newCategoryName = ""
+    @State private var categoryToRemove: ChecklistItem.Priority?
+    @State private var showRemoveCategory = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                SectionHeader(title: "TD List")
+                SectionHeader(title: "TD List · \(date.formatted(date: .abbreviated, time: .omitted))")
 
                 progressOverviewCard
 
-                Text("Tap to check, use the drag handle to change priority, or edit and delete tasks. Changes are saved locally.")
+                Text("Drag a task onto the planner to schedule it, or between sections to reorganize. Daily tasks repeat on the checklist only. Check them off or schedule them separately for each date.")
                     .font(.system(size: 12))
                     .foregroundColor(themeManager.colors.textSecondary)
                     .lineSpacing(4)
 
-                HStack {
-                    PopOutButton()
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        PopOutButton()
 
-                    Spacer()
-
-                    if !store.checklistItems.isEmpty {
-                        Text("\(store.checklistItems.count) items")
-                            .font(.system(size: 11))
-                            .foregroundColor(themeManager.colors.textMuted)
-
-                        Button(action: store.uncheckAllChecklistItems) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "xmark.circle")
-                                    .font(.system(size: 11))
-                                Text("Uncheck All")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(themeManager.colors.surface)
-                            .foregroundColor(themeManager.colors.textSecondary)
+                        Button(action: {
+                            newCategoryName = ""
+                            showAddCategory = true
+                        }) {
+                            Label("Add Section", systemImage: "plus")
+                                .font(.system(size: 11, weight: .medium))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(themeManager.colors.surface)
+                                .foregroundColor(themeManager.colors.textSecondary)
                         }
                         .buttonStyle(.plain)
-                        .disabled(!store.checklistItems.contains(where: \.isChecked))
-                        .help("Uncheck all checked checklist items")
+                        .help("Add section")
 
-                        Button(action: { showClearAllConfirm = true }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 11))
-                                Text("Clear All")
-                                    .font(.system(size: 11, weight: .medium))
+                        Spacer()
+                    }
+
+                    if !items.isEmpty {
+                        HStack {
+                            Text("\(items.count) items")
+                                .font(.system(size: 11))
+                                .foregroundColor(themeManager.colors.textMuted)
+
+                            Spacer()
+
+                            Button(action: { store.uncheckAllChecklistItems(on: date) }) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "xmark.circle")
+                                        .font(.system(size: 11))
+                                    Text("Uncheck All")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(themeManager.colors.surface)
+                                .foregroundColor(themeManager.colors.textSecondary)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(themeManager.colors.surface)
-                            .foregroundColor(themeManager.colors.textSecondary)
+                            .buttonStyle(.plain)
+                            .disabled(!items.contains(where: \.isChecked))
+                            .help("Uncheck all checked checklist items")
+
+                            Button(action: { showClearAllConfirm = true }) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11))
+                                    Text("Clear All")
+                                        .font(.system(size: 11, weight: .medium))
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(themeManager.colors.surface)
+                                .foregroundColor(themeManager.colors.textSecondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove all checklist items except Daily")
                         }
-                        .buttonStyle(.plain)
-                        .help("Remove all checklist items except Daily and Upcoming")
                     }
                 }
-                .confirmationDialog("Clear all items except Daily and Upcoming?", isPresented: $showClearAllConfirm, titleVisibility: .visible) {
+                .confirmationDialog("Clear all items except Daily?", isPresented: $showClearAllConfirm, titleVisibility: .visible) {
                     Button("Clear All", role: .destructive) {
-                        store.clearChecklistItemsExceptDailyAndUpcoming()
+                        store.clearChecklistItemsExceptDaily(on: date)
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This removes all checklist items except those in the Daily (P4) and Upcoming sections. This cannot be undone.")
+                    Text("This removes non-Daily tasks for \(date.formatted(date: .abbreviated, time: .omitted)) only. This cannot be undone.")
                 }
 
                 prioritySections
@@ -78,6 +130,39 @@ struct TDListView: View {
             .padding(.horizontal)
         }
         .background(themeManager.colors.background)
+        .alert("Rename Category", isPresented: $showRenameCategory) {
+            TextField("Category name", text: $categoryName)
+            Button("Save") {
+                if let categoryToRename {
+                    store.renameChecklistCategory(categoryToRename, to: categoryName)
+                }
+            }
+            .disabled(categoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Tasks stay in this category. Daily cannot be renamed.")
+        }
+        .alert("Add Section", isPresented: $showAddCategory) {
+            TextField("Section name", text: $newCategoryName)
+            Button("Add") {
+                store.addChecklistCategory(named: newCategoryName)
+            }
+            .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Remove Section?", isPresented: $showRemoveCategory) {
+            Button("Remove", role: .destructive) {
+                if let categoryToRemove {
+                    store.removeChecklistCategory(categoryToRemove)
+                    newItemTexts.removeValue(forKey: categoryToRemove)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let categoryToRemove {
+                Text("Remove “\(store.config.tdCategoryTitle(for: categoryToRemove))” and its tasks from every date? This cannot be undone.")
+            }
+        }
 
     }
 
@@ -85,16 +170,29 @@ struct TDListView: View {
 
     private var prioritySections: some View {
         VStack(spacing: 16) {
-            ForEach(ChecklistItem.Priority.allCases, id: \.self) { priority in
-                let items = store.checklistItems.filter { $0.priority == priority }
-                SectionBox(title: "\(priority.title) (\(items.count))") {
+            ForEach(store.config.tdCategories, id: \.self) { priority in
+                let items = self.items.filter { $0.priority == priority }
+                SectionBox(
+                    title: "\(store.config.tdCategoryTitle(for: priority)) (\(items.count))",
+                    onRename: priority == .p4 ? nil : {
+                        categoryToRename = priority
+                        categoryName = store.config.tdCategoryTitle(for: priority)
+                        showRenameCategory = true
+                    },
+                    onRemove: priority == .p4 ? nil : {
+                        categoryToRemove = priority
+                        showRemoveCategory = true
+                    },
+                    colorSelection: sectionColorSelection(for: priority)
+                ) {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { _, item in
                             ChecklistItemRow(
                                 item: item,
-                                onToggle: { toggleItem(item) },
-                                onDelete: { deleteItem(item) },
-                                onEdit: { newText in editItem(item, newText: newText) }
+                                onToggle: { store.toggleChecklistItem(item, on: date) },
+                                onDelete: { store.deleteChecklistItem(item, on: date) },
+                                onEdit: { store.updateChecklistItemText(item, newText: $0, on: date) },
+                                onDurationChange: { store.updateChecklistItemDuration(item, minutes: $0, on: date) }
                             )
                             if items.last?.id != item.id {
                                 Divider().overlay(themeManager.colors.borderFaint)
@@ -110,7 +208,8 @@ struct TDListView: View {
                 .checklistPriorityDropTarget(
                     priority,
                     store: store,
-                    accentColor: themeManager.colors.accent
+                    date: date,
+                    accentColor: store.config.tdCategoryColor(for: priority) ?? themeManager.colors.accent
                 )
             }
         }
@@ -120,8 +219,8 @@ struct TDListView: View {
     // MARK: - Priority Progress Overview
 
     private var progressOverviewCard: some View {
-        HStack(spacing: 12) {
-            let counts = TDListCounts(items: store.checklistItems)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))], spacing: 12) {
+            let counts = TDListCounts(items: items)
             let totalItems = counts.totalItems
             let completedItems = counts.completedItems
 
@@ -149,8 +248,8 @@ struct TDListView: View {
             }
             .frame(maxWidth: .infinity)
 
-            ForEach(ChecklistItem.Priority.progressCases, id: \.self) { priority in
-                let items = store.checklistItems.filter { $0.priority == priority }
+            ForEach(store.config.tdCategories, id: \.self) { priority in
+                let items = self.items.filter { $0.priority == priority }
                 let done = items.filter(\.isChecked).count
                 let total = items.count
 
@@ -162,7 +261,7 @@ struct TDListView: View {
 
                         Circle()
                             .trim(from: 0, to: CGFloat(total > 0 ? Double(done) / Double(total) : 0))
-                            .stroke(themeManager.colors.accent, lineWidth: 4)
+                            .stroke(store.config.tdCategoryColor(for: priority) ?? themeManager.colors.accent, lineWidth: 4)
                             .frame(width: 44, height: 44)
                             .rotationEffect(.degrees(-90))
 
@@ -170,11 +269,13 @@ struct TDListView: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(themeManager.colors.textPrimary)
                     }
-                    Text(priority.title)
+                    Text(store.config.tdCategoryTitle(for: priority))
                         .font(.system(size: 9, weight: .medium))
                         .foregroundColor(themeManager.colors.textMuted)
                         .textCase(.uppercase)
                         .tracking(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -185,6 +286,14 @@ struct TDListView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(themeManager.colors.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.horizontal)
+    }
+
+    private func sectionColorSelection(for priority: ChecklistItem.Priority) -> Binding<UInt32?> {
+        Binding {
+            store.config.tdCategoryColors[priority.rawValue]
+        } set: { rgb in
+            if let rgb { store.setChecklistCategoryColor(priority, rgb: rgb) }
+        }
     }
 
     private func newItemText(for priority: ChecklistItem.Priority) -> Binding<String> {
@@ -200,23 +309,19 @@ struct TDListView: View {
                 .font(.system(size: 13))
                 .foregroundColor(themeManager.colors.accent.opacity(0.6))
 
-            TextField("Add task to \(priority.title)...", text: text)
+            TextField("Add task to \(store.config.tdCategoryTitle(for: priority))...", text: text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundColor(themeManager.colors.textPrimary)
-                .onSubmit {
-                    let trimmed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else { return }
-                    store.addChecklistItem(priority: priority, text: trimmed)
-                    text.wrappedValue = ""
-                }
+                .onSubmit { addItem(priority: priority, text: text) }
 
-            Button(action: {
-                let trimmed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return }
-                store.addChecklistItem(priority: priority, text: trimmed)
-                text.wrappedValue = ""
-            }) {
+            TaskDurationField(minutes: Binding(
+                get: { newItemDurations[priority] ?? 30 },
+                set: { newItemDurations[priority] = $0 }
+            ))
+            .accessibilityLabel("Duration for new task in \(store.config.tdCategoryTitle(for: priority))")
+
+            Button(action: { addItem(priority: priority, text: text) }) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 16))
                     .foregroundColor(
@@ -252,22 +357,24 @@ struct TDListView: View {
                 .foregroundColor(themeManager.colors.textSecondary)
             }
             .buttonStyle(.plain)
-            .help("Open TD List in a floating window")
+            .help("Open today’s TD List in a floating window")
         }
     }
 
     // MARK: - Actions
 
-    private func toggleItem(_ item: ChecklistItem) {
-        store.toggleChecklistItem(item)
+    private func addItem(priority: ChecklistItem.Priority, text: Binding<String>) {
+        let title = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        store.addChecklistItem(priority: priority, text: title, durationMinutes: newItemDurations[priority] ?? 30, on: date)
+        newItemDurations[priority] = nil
+        text.wrappedValue = ""
     }
+}
 
-    private func deleteItem(_ item: ChecklistItem) {
-        store.deleteChecklistItem(item)
-    }
-
-    private func editItem(_ item: ChecklistItem, newText: String) {
-        store.updateChecklistItemText(item, newText: newText)
+extension AppConfig {
+    func tdCategoryColor(for priority: ChecklistItem.Priority) -> Color? {
+        tdCategoryColors[priority.rawValue].map(Color.init(rgb:))
     }
 }
 
@@ -279,6 +386,7 @@ struct ChecklistItemRow: View {
     let onToggle: () -> Void
     var onDelete: (() -> Void)?
     var onEdit: ((String) -> Void)?
+    var onDurationChange: ((Int) -> Void)?
 
     @State private var isEditing = false
     @State private var editedText = ""
@@ -289,8 +397,7 @@ struct ChecklistItemRow: View {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 11))
                 .foregroundColor(themeManager.colors.textMuted)
-                .help("Drag to change priority")
-                .draggable(item.id.uuidString)
+                .help("Drag to schedule in the day planner or change section")
 
             Button(action: onToggle) {
                 HStack(spacing: 12) {
@@ -338,6 +445,13 @@ struct ChecklistItemRow: View {
             }
             .buttonStyle(.plain)
 
+            TaskDurationField(minutes: Binding(
+                get: { item.durationMinutes },
+                set: { onDurationChange?($0) }
+            ))
+            .accessibilityLabel("Duration for \(item.text)")
+            .disabled(onDurationChange == nil)
+
             if onEdit != nil {
                 Button(action: {
                     if isEditing {
@@ -356,18 +470,16 @@ struct ChecklistItemRow: View {
                 .help(isEditing ? "Save" : "Edit")
             }
 
-            if onDelete != nil {
-                Button(action: { onDelete?() }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12))
-                        .foregroundColor(themeManager.colors.textMuted.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-                .help("Delete")
+            if let onDelete {
+                ChecklistDeleteButton(item: item, onDelete: onDelete)
+                    .font(.system(size: 12))
+                    .foregroundColor(themeManager.colors.textMuted.opacity(0.7))
             }
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        .draggable(item.id.uuidString)
     }
 
     private var color: Color {
@@ -386,9 +498,32 @@ struct ChecklistItemRow: View {
 }
 
 
+struct ChecklistDeleteButton: View {
+    let item: ChecklistItem
+    let onDelete: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Button {
+            if item.priority == .p4 { confirming = true } else { onDelete() }
+        } label: {
+            Image(systemName: "trash")
+        }
+        .buttonStyle(.plain)
+        .help(item.priority == .p4 ? "Remove Daily task from every checklist" : "Delete")
+        .confirmationDialog("Remove “\(item.text)” from every day’s checklist?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Remove Daily Task", role: .destructive, action: onDelete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its checkmarks will be removed. Existing planner blocks will stay on their scheduled dates.")
+        }
+    }
+}
+
 private struct ChecklistPriorityDropTarget: ViewModifier {
     let priority: ChecklistItem.Priority
     let store: DataStore
+    let date: Date
     let accentColor: Color
 
     @State private var isTargeted = false
@@ -397,7 +532,7 @@ private struct ChecklistPriorityDropTarget: ViewModifier {
         content
             .dropDestination(for: String.self) { identifiers, _ in
                 guard let id = identifiers.compactMap({ UUID(uuidString: $0) }).first else { return false }
-                return store.moveChecklistItem(id: id, to: priority)
+                return store.moveChecklistItem(id: id, to: priority, on: date)
             } isTargeted: { isTargeted = $0 }
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -411,9 +546,10 @@ extension View {
     func checklistPriorityDropTarget(
         _ priority: ChecklistItem.Priority,
         store: DataStore,
+        date: Date = Date(),
         accentColor: Color
     ) -> some View {
-        modifier(ChecklistPriorityDropTarget(priority: priority, store: store, accentColor: accentColor))
+        modifier(ChecklistPriorityDropTarget(priority: priority, store: store, date: date, accentColor: accentColor))
     }
 }
 

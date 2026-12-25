@@ -81,20 +81,21 @@ class InsightsEngine: ObservableObject {
     nonisolated private func computeTrends(thisWeek: [Entry], lastWeek: [Entry]) -> [InsightCard] {
         var cards: [InsightCard] = []
 
-        let metrics: [(String, (Entry) -> Double, String, Bool)] = [
+        let metrics: [(String, (Entry) -> Double?, String, Bool)] = [
             ("Efficiency", { Double($0.kpis?.efficiency ?? 0) }, "gauge.with.needle", false),
             ("TDI", { Double($0.kpis?.tdi ?? 0) }, "checklist", false),
             ("Reading Pages", { Double($0.readingPages) }, "book", false),
             ("Sleep Hours", { $0.sleepHours }, "bed.double", true),
-            ("Social Media (min)", { Double($0.socialMins) }, "iphone", true),
-            ("Focus Ratio", { $0.kpis?.focusRatio ?? 0 }, "scope", false),
+            ("Social Media (min)", { $0.socialMins.map(Double.init) }, "iphone", true),
+            ("Focus Ratio", { $0.kpis?.focusRatio }, "scope", false),
         ]
 
         for (name, extract, icon, inverted) in metrics {
-            let cur = thisWeek.map(extract)
-            let prev = lastWeek.map(extract)
-            let curAvg = cur.reduce(0, +) / Double(max(cur.count, 1))
-            let prevAvg = prev.reduce(0, +) / Double(max(prev.count, 1))
+            let cur = thisWeek.compactMap(extract)
+            let prev = lastWeek.compactMap(extract)
+            guard !cur.isEmpty, !prev.isEmpty else { continue }
+            let curAvg = cur.reduce(0, +) / Double(cur.count)
+            let prevAvg = prev.reduce(0, +) / Double(prev.count)
 
             guard prevAvg > 0 || curAvg > 0 else { continue }
 
@@ -131,7 +132,7 @@ class InsightsEngine: ObservableObject {
         var cards: [InsightCard] = []
 
         let readingDays = thisWeek.filter { $0.readingPages >= config.readingTarget }.count
-        let meditatedDays = thisWeek.filter { $0.meditated }.count
+        let meditationLogs = thisWeek.compactMap(\.meditated)
         let goodSleepDays = thisWeek.filter {
             $0.sleepHours >= config.sleepMin && $0.sleepHours <= config.sleepMax
         }.count
@@ -150,12 +151,13 @@ class InsightsEngine: ObservableObject {
         }
 
         // Meditation
-        if total > 0 {
-            let pct = Double(meditatedDays) / Double(total) * 100
+        if !meditationLogs.isEmpty {
+            let meditatedDays = meditationLogs.filter { $0 }.count
+            let pct = Double(meditatedDays) / Double(meditationLogs.count) * 100
             cards.append(InsightCard(
                 category: .goal,
                 title: "Meditation",
-                body: "Meditated \(meditatedDays)/\(total) days (\(String(format: "%.0f", pct))%)",
+                body: "Meditated \(meditatedDays)/\(meditationLogs.count) days (\(String(format: "%.0f", pct))%)",
                 icon: "leaf",
                 severity: meditatedDays >= 5 ? .positive : meditatedDays >= 3 ? .warning : .negative
             ))
@@ -183,8 +185,8 @@ class InsightsEngine: ObservableObject {
         let calendar = Calendar.current
 
         // ── Meditation correlation ──
-        let medDays = entries.filter { $0.meditated }
-        let nonMedDays = entries.filter { !$0.meditated }
+        let medDays = entries.filter { $0.meditated == true }
+        let nonMedDays = entries.filter { $0.meditated == false }
         if medDays.count >= 2 && nonMedDays.count >= 2 {
             let medEff = medDays.compactMap { $0.kpis?.efficiency }
             let nonEff = nonMedDays.compactMap { $0.kpis?.efficiency }
@@ -271,7 +273,7 @@ class InsightsEngine: ObservableObject {
         // Check each metric for outlier days (>2 std dev from mean)
         let anomalyChecks: [(String, (Entry) -> Double?, String, String)] = [
             ("Efficiency", { $0.kpis.map { Double($0.efficiency) } }, "Low efficiency", "High efficiency"),
-            ("Social Media", { Optional(Double($0.socialMins)) }, "Low social media", "Spike in social media"),
+            ("Social Media", { $0.socialMins.map(Double.init) }, "Low social media", "Spike in social media"),
             ("Reading", { Optional(Double($0.readingPages)) }, "Low reading", "High reading volume"),
             ("Sleep", { Optional($0.sleepHours) }, "Short sleep", "Long sleep"),
         ]
@@ -323,19 +325,20 @@ class InsightsEngine: ObservableObject {
     nonisolated private func computeComparisons(thisWeek: [Entry], lastWeek: [Entry]) -> [InsightCard] {
         var cards: [InsightCard] = []
 
-        let metrics: [(String, (Entry) -> Double, String)] = [
+        let metrics: [(String, (Entry) -> Double?, String)] = [
             ("Efficiency", { Double($0.kpis?.efficiency ?? 0) }, "gauge.with.needle"),
             ("TDI", { Double($0.kpis?.tdi ?? 0) }, "checklist"),
             ("Reading", { Double($0.readingPages) }, "book"),
             ("Sleep", { $0.sleepHours }, "bed.double"),
-            ("Social Media", { Double($0.socialMins) }, "iphone"),
+            ("Social Media", { $0.socialMins.map(Double.init) }, "iphone"),
         ]
 
         for (name, extract, icon) in metrics {
-            let curVals = thisWeek.map(extract)
-            let prevVals = lastWeek.map(extract)
-            let curAvg = curVals.reduce(0, +) / Double(max(curVals.count, 1))
-            let prevAvg = prevVals.reduce(0, +) / Double(max(prevVals.count, 1))
+            let curVals = thisWeek.compactMap(extract)
+            let prevVals = lastWeek.compactMap(extract)
+            guard !curVals.isEmpty, !prevVals.isEmpty else { continue }
+            let curAvg = curVals.reduce(0, +) / Double(curVals.count)
+            let prevAvg = prevVals.reduce(0, +) / Double(prevVals.count)
             guard prevAvg > 0 || curAvg > 0 else { continue }
 
             let curStr = String(format: "%.0f", curAvg) + unit(for: name)
